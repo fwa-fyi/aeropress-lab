@@ -20,13 +20,29 @@ Press `q` to quit; everything is saved as you go.
 | Tab        | What it does                                                        |
 |------------|---------------------------------------------------------------------|
 | **Recipes**  | browse (`/` filters), open the detail sheet, create/edit/rate/inspect/delete |
+| **Brew**     | the brewing sheet for one recipe (`b` on the list or detail) plus a coffee/water calculator driven by the recipe's fixed ratio |
 | **Editor**   | the recipe form: name, roast level, dose, water, temp, brew time, grind, method, filter, agitation, notes |
 | **Evaluate** | pick a recipe, score the cup 1–7 per sense, add tasting notes        |
 | **Insights** | the tuning report: verdict, sensory profile, roast-window check and prioritised changes for the next brew |
 | **Help**     | short manual                                                        |
 
 Common keys: `enter` open/advance/save · `esc` back/cancel · `↑ ↓ ← →` navigate
-and adjust · `n/e/v/i/d` on the recipe list (new/edit/rate/inspect/delete).
+and adjust · `n/e/v/i/d/b` on the recipe list (new/edit/rate/inspect/delete/brew).
+
+## The coffee & water calculator
+
+The Brew tab always shows the recipe you came from. **The ratio comes from
+the recipe and is fixed — it is never an input.** Coffee and water are the
+two amounts you set, and the calculator works one out from the other:
+
+* `↑ ↓` picks coffee or water: the amount being entered is marked
+  `(input)`, the other one is `(computed)` from the fixed ratio,
+* `← →` nudges the amount (`shift` for ten steps at a time) and the other
+  amount follows immediately,
+* the ratio is checked against the roast window of the recipe,
+* `enter` writes both amounts back into the recipe (the ratio stays the
+  same), `r` resets the calculator to the saved values,
+* edited rows show the value stored in the recipe next to the new one.
 
 ## The roast scale
 
@@ -96,6 +112,7 @@ result: a simple closed tuning loop.
 | `tuning.go`         | roast windows, averages, balance, tuning rules        |
 | `app.go`            | root model: tabs, header/footer, help screen          |
 | `view_recipes.go`   | browser, recipe detail with evaluation history        |
+| `view_brew.go`      | brewing sheet for one recipe and the coffee/water calculator |
 | `view_form.go`      | recipe editor form                                    |
 | `view_eval.go`      | recipe picker and 1–7 rating form                     |
 | `view_insights.go`  | recipe picker and tuning report                       |
@@ -112,6 +129,9 @@ go test ./...
   nothing;
 * `smoke_test.go` — walks the whole UI (create → validate → rate → report →
   detail → delete) plus a real Bubble Tea program boot/quit;
+* `brew_test.go` — the `b` key from the recipe list/detail and the coffee &
+  water calculator (fixed recipe ratio, stepping, applying the result to the
+  recipe, panel fit);
 * `store_test.go` — persistence round trips and corrupt-file handling;
 * `render_test.go` — renders every screen with rich data
   (set `RENDER_DIR=/some/dir` to keep the dumps for inspection).

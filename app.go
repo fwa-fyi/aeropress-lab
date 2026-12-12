@@ -7,13 +7,14 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var tabNames = []string{"Recipes", "Editor", "Evaluate", "Insights", "Help"}
+var tabNames = []string{"Recipes", "Brew", "Evaluate", "Insights", "Editor", "Help"}
 
 const (
 	tabRecipes = iota
-	tabEditor
+	tabBrew
 	tabEvaluate
 	tabInsights
+	tabEditor
 	tabHelp
 )
 
@@ -29,6 +30,7 @@ type app struct {
 	form    *formView
 	eval    *evalView
 	ins     *insightsView
+	brew    *brewView
 }
 
 func newApp(store *Store) *app {
@@ -36,6 +38,7 @@ func newApp(store *Store) *app {
 	a.recipes = newRecipesView(a)
 	a.eval = newEvalView(a)
 	a.ins = newInsightsView(a)
+	a.brew = newBrewView(a)
 	return a
 }
 
@@ -77,6 +80,8 @@ func (a *app) route(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		return a.form.Update(msg)
+	case tabBrew:
+		return a.brew.Update(msg)
 	case tabEvaluate:
 		return a.eval.Update(msg)
 	case tabInsights:
@@ -113,6 +118,7 @@ func (a *app) initTab() tea.Cmd {
 func (a *app) refreshSideViews() {
 	a.eval.refresh()
 	a.ins.refresh()
+	a.brew.refresh()
 	if a.ins.showID != "" {
 		a.ins.render()
 	}
@@ -140,6 +146,7 @@ func (a *app) layout() {
 	}
 	a.eval.setSize(w, h)
 	a.ins.setSize(w, h)
+	a.brew.setSize(w, h)
 }
 
 // openForm switches to the editor with a blank or pre-filled form.
@@ -161,11 +168,20 @@ func (a *app) openInsights(id string) {
 	a.ins.show(id)
 }
 
+// openBrew switches to the brew tab, showing the brewing sheet and the
+// ratio calculator for one recipe.
+func (a *app) openBrew(id string) {
+	a.tab = tabBrew
+	a.brew.open(id)
+}
+
 func (a *app) View() string {
 	var content string
 	switch a.tab {
 	case tabRecipes:
 		content = a.recipes.View()
+	case tabBrew:
+		content = a.brew.View()
 	case tabEditor:
 		if a.form == nil {
 			content = styleHint.Render("No form open – go to the Recipes tab and press n (new) or e (edit).")
@@ -226,6 +242,8 @@ func (a *app) hint() string {
 		return a.eval.hint()
 	case tabInsights:
 		return a.ins.hint()
+	case tabBrew:
+		return a.brew.hint()
 	default:
 		return "esc back · tab switch · q quit"
 	}

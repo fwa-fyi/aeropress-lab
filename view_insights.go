@@ -13,11 +13,11 @@ import (
 
 // insightsView picks a recipe and shows its tuning report.
 type insightsView struct {
-	app      *app
-	list     list.Model
-	viewport viewport.Model
-	showID   string // non-empty = report visible
-	w, h     int
+	app      	*app
+	list     	list.Model
+	viewport	viewport.Model
+	showID   	string // non-empty = report visible
+	w, h     	int
 }
 
 func newInsightsView(a *app) *insightsView {

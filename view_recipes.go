@@ -135,8 +135,11 @@ func (v *recipesView) Update(msg tea.Msg) tea.Cmd {
 	// ---- detail screen ----
 	if v.openID != "" {
 		switch key {
-		case "esc", "b":
+		case "esc":
 			v.openID = ""
+			return nil
+		case "b":
+			v.app.openBrew(v.openID)
 			return nil
 		case "e":
 			if r := v.app.store.Find(v.openID); r != nil {
@@ -176,6 +179,11 @@ func (v *recipesView) Update(msg tea.Msg) tea.Cmd {
 	case "enter":
 		if hasSel {
 			v.openDetail(r.ID)
+		}
+		return nil
+	case "b":
+		if hasSel {
+			v.app.openBrew(r.ID)
 		}
 		return nil
 	case "n":
@@ -231,12 +239,12 @@ func (v *recipesView) View() string {
 
 func (v *recipesView) hint() string {
 	if v.openID != "" {
-		return "esc/b back · e edit · v rate · i insights · ↑↓ scroll · tab switch"
+		return "esc back · b brew · e edit · v rate · i insights · ↑↓ scroll · tab switch"
 	}
 	if v.confirmID != "" {
 		return "d confirm delete · esc cancel"
 	}
-	return "enter open · n new · e edit · v rate · i insights · d delete · / filter · q quit"
+	return "enter open · b brew · n new · e edit · v rate · i insights · d delete · / filter · q quit"
 }
 
 // recipeDetail renders the read-only recipe sheet with its evaluation history.
