@@ -1,0 +1,101 @@
+{
+  "recipes": [
+    {
+      "id": "41a3a4dc2586ce0c",
+      "name": "Sample – Classic AeroPress",
+      "roast": 4,
+      "dose_g": 15,
+      "water_g": 220,
+      "temp_c": 90,
+      "brew_sec": 90,
+      "grind": "medium-fine (like table salt)",
+      "method": "Standard",
+      "filter": "Paper",
+      "agitation": "3 gentle stirs right after the pour",
+      "notes": "Sample recipe – rate it (v), tune it (i) or delete it (d).",
+      "evals": [
+        {
+          "date": "2026-11-10T01:58:06.368275+01:00",
+          "acidity": 2,
+          "sweetness": 3,
+          "bitterness": 3,
+          "body": 5,
+          "aroma": 5,
+          "aftertaste": 4,
+          "overall": 5,
+          "notes": ""
+        }
+      ],
+      "created_at": "2026-11-10T01:56:08.606209+01:00",
+      "updated_at": "2026-11-10T01:58:06.368279+01:00"
+    },
+    {
+      "id": "743367d44dc22c31",
+      "name": "James Hoffman",
+      "roast": 4,
+      "dose_g": 14,
+      "water_g": 200,
+      "temp_c": 88,
+      "brew_sec": 90,
+      "grind": "medium",
+      "method": "Standard",
+      "filter": "Paper",
+      "agitation": "Don't stir. Insert pluger after pourover.",
+      "notes": "Swirl after 2min",
+      "evals": [
+        {
+          "date": "2026-11-10T11:22:23.938195+01:00",
+          "acidity": 4,
+          "sweetness": 4,
+          "bitterness": 3,
+          "body": 2,
+          "aroma": 3,
+          "aftertaste": 2,
+          "overall": 3,
+          "notes": ""
+        },
+        {
+          "date": "2026-11-12T07:46:09.100102+01:00",
+          "acidity": 6,
+          "sweetness": 5,
+          "bitterness": 4,
+          "body": 3,
+          "aroma": 4,
+          "aftertaste": 3,
+          "overall": 5,
+          "notes": ""
+        },
+        {
+          "date": "2026-11-13T07:31:17.157369+01:00",
+          "acidity": 6,
+          "sweetness": 6,
+          "bitterness": 3,
+          "body": 6,
+          "aroma": 6,
+          "aftertaste": 3,
+          "overall": 6,
+          "notes": ""
+        }
+      ],
+      "created_at": "2026-11-10T05:15:56.896329+01:00",
+      "updated_at": "2026-11-13T07:31:17.157374+01:00"
+    },
+    {
+      "id": "60f06d0d96f8d500",
+      "name": "LA",
+      "roast": 5,
+      "dose_g": 9.37,
+      "water_g": 150,
+      "temp_c": 93,
+      "brew_sec": 120,
+      "grind": "medium-fine | 70-80",
+      "method": "Standard",
+      "filter": "Paper",
+      "agitation": "gently",
+      "notes": "",
+      "evals": null,
+      "created_at": "2026-12-12T15:31:24.25358+01:00",
+      "updated_at": "2026-12-12T15:51:24.925302+01:00"
+    }
+  ]
+}
