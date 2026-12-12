@@ -39,6 +39,18 @@ func (d *driver) send(keys ...tea.KeyMsg) {
 
 func (d *driver) text(s string) { d.send(typeKeys(s)...) }
 
+// tabsTo cycles through the tab strip until the wanted tab is active, so the
+// test does not depend on the order of the tabs.
+func (d *driver) tabsTo(tab int) {
+	d.t.Helper()
+	for i := 0; i < len(tabNames) && d.a.tab != tab; i++ {
+		d.send(keyMsg(tea.KeyTab))
+	}
+	if d.a.tab != tab {
+		d.t.Fatalf("could not reach tab %d, stuck on %d", tab, d.a.tab)
+	}
+}
+
 // TestEndToEnd walks through the whole app: create a recipe, rate a brew,
 // open the tuning report and delete a recipe.
 func TestEndToEnd(t *testing.T) {
@@ -50,7 +62,7 @@ func TestEndToEnd(t *testing.T) {
 	sampleID := store.Recipes[0].ID
 
 	// --- create a recipe through the Editor tab -----------------------
-	d.send(keyMsg(tea.KeyTab)) // -> Editor, opens a blank form
+	d.tabsTo(tabEditor) // opens a blank form
 	if a.form == nil {
 		t.Fatal("Editor tab should open a blank form")
 	}
@@ -125,7 +137,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// --- tuning report ------------------------------------------------
-	d.send(keyMsg(tea.KeyTab)) // Evaluate (rating closed -> picker) -> Insights
+	d.tabsTo(tabInsights)
 	if a.tab != tabInsights {
 		t.Fatalf("expected the Insights tab, got %d", a.tab)
 	}
@@ -142,8 +154,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 
 	// --- recipe detail -------------------------------------------------
-	d.send(keyMsg(tea.KeyTab)) // Help
-	d.send(keyMsg(tea.KeyTab)) // Recipes
+	d.tabsTo(tabRecipes)
 	d.send(keyMsg(tea.KeyEnter))
 	if a.recipes.openID == "" {
 		t.Fatal("enter should open the recipe detail")

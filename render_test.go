@@ -67,4 +67,10 @@ func TestRenderScreens(t *testing.T) {
 	a.form.errMsg = "Temperature must be a number between 60 and 100 °C"
 	a.form.idx = fTemp
 	dump("07-editor-error.txt", a.View())
+
+	// brew screen with its ratio calculator
+	a.form = nil
+	a.brew.open(store.Recipes[0].ID)
+	a.tab = tabBrew
+	dump("08-brew.txt", a.View())
 }
