@@ -258,7 +258,12 @@ func helpView() string {
 	b.WriteString(styleHint.Render(wrapText(
 		"1 light, 2 light-medium, 3 medium-light, 4 medium, 5 medium-dark, 6 dark, 7 heavy/dark. "+
 			"Every recipe carries a roast level, and each level has a window of sensible water temperature, "+
-			"brew time and dose ratio. The Insights tab flags recipes that sit outside their window.", 66)) + "\n\n")
+			"brew time, dose ratio and grind. The Insights tab flags recipes that sit outside their window.", 66)) + "\n\n")
+
+	b.WriteString(styleSection.Render("Grind settings") + "\n")
+	b.WriteString(styleHint.Render(wrapText(
+		"Grind is shown as description | mapped range | actual setting. The mapped range is a guide; "+
+			"enter the clicks you used separately in the Editor. Lower numbers are finer.", 66)) + "\n\n")
 
 	b.WriteString(styleSection.Render("Evaluation (no timer needed)") + "\n")
 	b.WriteString(styleHint.Render(wrapText(

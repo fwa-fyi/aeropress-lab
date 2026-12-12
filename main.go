@@ -12,6 +12,11 @@ func main() {
 	dataPath := flag.String("data", "aeropress-recipes.json", "path to the recipe data file")
 	flag.Parse()
 
+	if grinderConfigErr != nil {
+		fmt.Fprintln(os.Stderr, "could not load grinders.json:", grinderConfigErr)
+		os.Exit(1)
+	}
+
 	store, err := LoadStore(*dataPath)
 	if err != nil {
 		// Refuse to start: saving later would overwrite a file we could not read.

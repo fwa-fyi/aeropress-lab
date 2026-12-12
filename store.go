@@ -21,8 +21,9 @@ type Recipe struct {
 	TempC        float64      `json:"temp_c"`
 	BrewSec      int          `json:"brew_sec"`
 	Grind        string       `json:"grind"`
-	Method       string       `json:"method"` // Standard | Inverted
-	Filter       string       `json:"filter"` // Paper | Double paper | Metal
+	GrindNumber  *int         `json:"grind_number,omitempty"` // actual grinder clicks; nil if unrecorded
+	Method       string       `json:"method"`                 // Standard | Inverted
+	Filter       string       `json:"filter"`                 // Paper | Double paper | Metal
 	Agitation    string       `json:"agitation"`
 	Notes        string       `json:"notes"`
 	Evals        []Evaluation `json:"evals"`
@@ -131,7 +132,15 @@ func (s *Store) Upsert(r Recipe) {
 func sameBrew(a, b Recipe) bool {
 	return a.Roast == b.Roast && a.DoseG == b.DoseG && a.WaterG == b.WaterG &&
 		a.TempC == b.TempC && a.BrewSec == b.BrewSec && a.Grind == b.Grind &&
-		a.Method == b.Method && a.Filter == b.Filter && a.Agitation == b.Agitation
+		a.Method == b.Method && a.Filter == b.Filter && a.Agitation == b.Agitation &&
+		sameGrindNumber(a.GrindNumber, b.GrindNumber)
+}
+
+func sameGrindNumber(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // saveRecipe rolls back the in-memory change if it cannot be persisted.

@@ -21,7 +21,7 @@ Press `q` to quit; everything is saved as you go.
 |------------|---------------------------------------------------------------------|
 | **Recipes**  | browse (`/` filters), open the detail sheet, create/edit/rate/inspect/delete |
 | **Brew**     | the brewing sheet for one recipe (`b` on the list or detail) plus a coffee/water calculator driven by the recipe's fixed ratio |
-| **Editor**   | the recipe form: name, roast level, dose, water, temp, brew time, grind, method, filter, agitation, notes |
+| **Editor**   | the recipe form: name, roast level, dose, water, temp, brew time, grind description and setting, method, filter, agitation, notes |
 | **Evaluate** | pick a recipe, score the cup 1–7 per sense, add tasting notes        |
 | **Insights** | the tuning report: verdict, sensory profile, roast-window check and prioritised changes for the next brew |
 | **Help**     | short manual                                                        |
@@ -59,6 +59,20 @@ window sits at cooler water and shorter contact; light roasts need the
 opposite. The report flags any recipe outside its window — even before you
 have scored a single brew.
 
+## Grinder settings
+
+The app bundles the single grinder in `grinders.json`. Its full range is the
+set of valid clicks; its AeroPress range is a guide. In both, `from` is finer
+and `to` is coarser. The AeroPress range is split into six bands with shared
+endpoints: very fine, fine, medium-fine, medium, medium-coarse, and coarse.
+This gives the included K7 a `medium` range of `70-80`.
+
+The grind display is **description | mapped range | actual setting**, for
+example `medium | 70-80 | 72`. Enter the description and the actual click
+separately in the Editor. The actual click can differ from the mapped range
+and is saved as `grind_number`. Existing recipes without a number show `–`
+in that slot; the app never guesses what click was used.
+
 ## The evaluation system
 
 After a brew, score each sensory axis **1 (low intensity) – 7 (high intensity)**. Higher isn't necessarily better; **Overall** is how much you liked the cup.
@@ -79,7 +93,7 @@ Changing a brewing parameter (including scaling the dose and water) starts a new
 
 ## How recipes get tuned
 
-The roast window is a starting point, not a goal. Without ratings, the report suggests moving outlying parameters to the closest edge of the window. Once you rate a cup, the window stays visible for reference but doesn't override the tasting advice.
+The roast window is a starting point, not a goal. Without ratings, the report suggests moving outlying parameters to the closest edge of the window, including the actual grind setting when recorded. Once you rate a cup, the window stays visible for reference but doesn't override the tasting advice. Taste-based grind adjustments move one click finer or coarser within the full grinder range.
 
 Taste-based advice looks for a pattern in a majority of recent cups, not just in averaged scores. Bitterness with low sweetness can suggest easing extraction; high acidity with low sweetness can suggest increasing it. High acidity and bitterness together, or disagreement across cups, call for a repeat before changing settings. Without a competing extraction signal, thin body can prompt a strength test (a slightly higher dose at the same water amount), and flatness can prompt a small increase in extraction. Advice from a single cup is tentative.
 
@@ -91,6 +105,7 @@ Try the first experiment **or** one alternative, not all of them at once. Taste-
 |---------------------|-------------------------------------------------------|
 | `main.go`           | entry point, data-file flag                           |
 | `store.go`          | recipe/evaluation model, JSON persistence             |
+| `grinders.json` / `grinder.go` | single grinder configuration and click-range mapping |
 | `tuning.go`         | roast windows, rating summaries, and tuning rules     |
 | `app.go`            | root model: tabs, header/footer, help screen          |
 | `view_recipes.go`   | browser, recipe detail with evaluation history        |
@@ -106,6 +121,7 @@ Try the first experiment **or** one alternative, not all of them at once. Taste-
 go test ./...
 ```
 
+* `grinder_test.go` — configuration, grind mapping and exact setting persistence;
 * `tuning_test.go` — taste signals, bounded adjustments, conflicting ratings,
   roast-window guidance and trends;
 * `evaluation_test.go` — revision tracking through edits, ratings and batch

@@ -115,6 +115,7 @@ type Suggestion struct {
 type BandCheck struct {
 	Param, Current, Window string
 	OK                     bool
+	Unchecked              bool // a value hasn't been recorded
 }
 
 type Analysis struct {
@@ -189,6 +190,13 @@ func baselineSuggestions(r Recipe, b roastBand) []Suggestion {
 	if ratio := r.Ratio(); ratio > 0 && !ratioInBand(ratio, b) {
 		target := math.Max(b.RatioMin, math.Min(b.RatioMax, ratio))
 		sugs = append(sugs, Suggestion{Param: "Dose ratio", Current: r.RatioLabel(), Target: "1:" + fmtRatio(target), Reason: "Use the nearest edge of the suggested strength window; keep the coffee dose fixed and adjust the water."})
+	}
+	if window, ok := grinder.mappedRange(b.Grind); ok && r.GrindNumber != nil && !window.contains(*r.GrindNumber) {
+		target := clamp(*r.GrindNumber, window.From, window.To)
+		sugs = append(sugs, Suggestion{
+			Param: "Grind size", Current: grindLabel(r), Target: fmt.Sprint(target),
+			Reason: "Try the nearest edge of the mapped roast grind window before judging this cup.",
+		})
 	}
 	return sugs
 }
@@ -273,15 +281,25 @@ func extractionExperiment(r Recipe, b roastBand, guidance string, direction int)
 		target := clamp(r.BrewSec+direction*step, minBrewSec, maxBrewSec)
 		add("Brew time", timeLabel(r.BrewSec), timeLabel(target), "Try a different contact time while keeping temperature and grind fixed.", target < b.TimeMin || target > b.TimeMax)
 	}
-	if strings.TrimSpace(r.Grind) != "" {
-		target := "one step finer"
-		if direction < 0 {
-			target = "one step coarser"
+	step := "one step finer"
+	if direction < 0 {
+		step = "one step coarser"
+	}
+	if r.GrindNumber != nil {
+		current := *r.GrindNumber
+		if grinder.Full.contains(current) && (direction > 0 && current > grinder.Full.From || direction < 0 && current < grinder.Full.To) {
+			target := current - direction // lower clicks are finer
+			window, mapped := grinder.mappedRange(b.Grind)
+			add("Grind size", grindLabel(r), fmt.Sprint(target), "Go "+step+" and keep contact time fixed.", mapped && !window.contains(target))
 		}
-		add("Grind size", grindLabel(r), target, "Make one small adjustment on your grinder and keep contact time fixed.", false)
+	} else if grindDescription(r.Grind) != "" {
+		add("Grind size", grindLabel(r), step, "Keep contact time fixed. Record the actual click to get a numeric target next time.", false)
 	}
 	if len(sugs) == 0 {
-		guidance += " No temperature or time step is available in that direction; record the grind setting to make it a usable comparison."
+		guidance += " No usable adjustment is available in that direction."
+		if r.GrindNumber == nil {
+			guidance += " Record the grind setting to make it a usable comparison."
+		}
 	}
 	return guidance, sugs
 }
@@ -295,11 +313,17 @@ func timeLabel(seconds int) string  { return fmt.Sprintf("%d s", seconds) }
 
 func bandChecks(r Recipe, b roastBand) []BandCheck {
 	checks := []BandCheck{
-		{"Water temp", tempLabel(r.TempC), fmt.Sprintf("%.0f–%.0f°C", b.TempMin, b.TempMax), r.TempC >= b.TempMin && r.TempC <= b.TempMax},
-		{"Brew time", timeLabel(r.BrewSec), fmt.Sprintf("%d–%d s", b.TimeMin, b.TimeMax), r.BrewSec >= b.TimeMin && r.BrewSec <= b.TimeMax},
+		{Param: "Water temp", Current: tempLabel(r.TempC), Window: fmt.Sprintf("%.0f–%.0f°C", b.TempMin, b.TempMax), OK: r.TempC >= b.TempMin && r.TempC <= b.TempMax},
+		{Param: "Brew time", Current: timeLabel(r.BrewSec), Window: fmt.Sprintf("%d–%d s", b.TimeMin, b.TimeMax), OK: r.BrewSec >= b.TimeMin && r.BrewSec <= b.TimeMax},
 	}
 	if ratio := r.Ratio(); ratio > 0 {
-		checks = append(checks, BandCheck{"Dose ratio", r.RatioLabel(), "1:" + fmtRatio(b.RatioMin) + "–1:" + fmtRatio(b.RatioMax), ratioInBand(ratio, b)})
+		checks = append(checks, BandCheck{Param: "Dose ratio", Current: r.RatioLabel(), Window: "1:" + fmtRatio(b.RatioMin) + "–1:" + fmtRatio(b.RatioMax), OK: ratioInBand(ratio, b)})
+	}
+	if window, ok := grinder.mappedRange(b.Grind); ok {
+		checks = append(checks, BandCheck{
+			Param: "Grind size", Current: grindNumberLabel(r.GrindNumber), Window: fmt.Sprintf("%s (%s)", b.Grind, window),
+			OK: r.GrindNumber != nil && window.contains(*r.GrindNumber), Unchecked: r.GrindNumber == nil,
+		})
 	}
 	return checks
 }
@@ -343,13 +367,6 @@ func verdictFor(avg float64, samples int) string {
 	default:
 		return "revisit the fundamentals"
 	}
-}
-
-func grindLabel(r Recipe) string {
-	if strings.TrimSpace(r.Grind) == "" {
-		return "unset"
-	}
-	return r.Grind
 }
 
 func agitationLabel(r Recipe) string {

@@ -28,6 +28,7 @@ const (
 	fTemp
 	fTime
 	fGrind
+	fGrindNumber
 	fMethod
 	fFilter
 	fAgit
@@ -125,6 +126,11 @@ func newFormView(a *app, r *Recipe) *formView {
 		filterSel = selectF("Filter", r.Filter, []string{"Paper", "Double paper", "Metal"}, "")
 	}
 
+	var grindNumber string
+	if r != nil && r.GrindNumber != nil {
+		grindNumber = strconv.Itoa(*r.GrindNumber)
+	}
+
 	f.fields = []formField{
 		text("Name", value(r, func(r Recipe) string { return r.Name }), "Morning inverted"),
 		roastSel,
@@ -132,7 +138,8 @@ func newFormView(a *app, r *Recipe) *formView {
 		number("Water (g)", num(deref(r, func(r Recipe) float64 { return r.WaterG })), "220"),
 		number("Temp (°C)", num(deref(r, func(r Recipe) float64 { return r.TempC })), "90"),
 		number("Brew time (s)", derefInt(r, func(r Recipe) int { return r.BrewSec }), "90"),
-		text("Grind", value(r, func(r Recipe) string { return r.Grind }), "medium-fine, C40 #14"),
+		text("Grind", value(r, func(r Recipe) string { return r.Grind }), "medium-fine"),
+		number("Grind setting", grindNumber, "optional"),
 		methodSel,
 		filterSel,
 		text("Agitation", value(r, func(r Recipe) string { return r.Agitation }), "3 stirs after pour"),
@@ -277,22 +284,32 @@ func (f *formView) save() tea.Cmd {
 		return fail(fmt.Sprintf("Brew time must be %d–%d seconds", minBrewSec, maxBrewSec))
 	}
 
+	var grindNumber *int
+	if input := strings.TrimSpace(f.fields[fGrindNumber].input.Value()); input != "" {
+		click, err := strconv.Atoi(input)
+		if err != nil || !grinder.Full.contains(click) {
+			return fail(fmt.Sprintf("Grind setting must be a whole click in the %s range (%s)", grinder.Key, grinder.Full))
+		}
+		grindNumber = &click
+	}
+
 	now := time.Now()
 	r := Recipe{
-		ID:        f.targetID,
-		Name:      name,
-		Roast:     roast,
-		DoseG:     dose,
-		WaterG:    water,
-		TempC:     temp,
-		BrewSec:   brewSec,
-		Grind:     strings.TrimSpace(f.fields[fGrind].input.Value()),
-		Method:    f.fields[fMethod].options[f.fields[fMethod].sel],
-		Filter:    f.fields[fFilter].options[f.fields[fFilter].sel],
-		Agitation: strings.TrimSpace(f.fields[fAgit].input.Value()),
-		Notes:     strings.TrimSpace(f.fields[fNotes].input.Value()),
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:          f.targetID,
+		Name:        name,
+		Roast:       roast,
+		DoseG:       dose,
+		WaterG:      water,
+		TempC:       temp,
+		BrewSec:     brewSec,
+		Grind:       strings.TrimSpace(f.fields[fGrind].input.Value()),
+		GrindNumber: grindNumber,
+		Method:      f.fields[fMethod].options[f.fields[fMethod].sel],
+		Filter:      f.fields[fFilter].options[f.fields[fFilter].sel],
+		Agitation:   strings.TrimSpace(f.fields[fAgit].input.Value()),
+		Notes:       strings.TrimSpace(f.fields[fNotes].input.Value()),
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 
 	if old := f.app.store.Find(f.targetID); old != nil {
@@ -345,8 +362,20 @@ func (f *formView) View() string {
 				styleValue.Render(field.display())
 		}
 		sb.WriteString(line + "\n")
-		if selected && field.hint != "" {
-			sb.WriteString(styleHint.Render("    "+field.hint) + "\n")
+		if selected {
+			hint := field.hint
+			switch i {
+			case fGrind:
+				hint = "e.g. very fine, fine, medium-fine, medium, medium-coarse, coarse"
+			case fGrindNumber:
+				hint = fmt.Sprintf("%s clicks: %s · optional", grinder.Key, grinder.Full)
+				if mapped, ok := grinder.mappedRange(f.fields[fGrind].input.Value()); ok {
+					hint += " · mapped: " + mapped.String()
+				}
+			}
+			if hint != "" {
+				sb.WriteString(styleHint.PaddingLeft(4).Render(wrapText(hint, f.app.contentW()-4)) + "\n")
+			}
 		}
 	}
 	if f.errMsg != "" {

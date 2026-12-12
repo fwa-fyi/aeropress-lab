@@ -147,6 +147,56 @@ func TestAnalyzeUsesFiveRecentValidCupsFromCurrentSettings(t *testing.T) {
 	}
 }
 
+func TestNumericGrindTuning(t *testing.T) {
+	sour := cup(6, 2, 3, 4, 3)
+	bitter := cup(3, 2, 6, 4, 3)
+	for _, tt := range []struct {
+		name    string
+		click   int
+		evals   []Evaluation
+		target  string
+		outside bool
+	}{
+		{"inside the roast window needs no baseline change", 72, nil, "", false},
+		{"baseline coarser", 65, nil, "70", false},
+		{"baseline finer", 90, nil, "80", false},
+		{"sour makes the grind finer", 72, []Evaluation{sour}, "71", false},
+		{"bitter makes the grind coarser", 72, []Evaluation{bitter}, "73", false},
+		{"taste can leave the roast window", 70, []Evaluation{sour}, "69", true},
+		{"taste can leave the AeroPress range", 100, []Evaluation{bitter}, "101", true},
+		{"finest physical setting", 0, []Evaluation{sour}, "", false},
+		{"coarsest physical setting", 125, []Evaluation{bitter}, "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tuningRecipe()
+			r.GrindNumber, r.Evals = &tt.click, tt.evals
+			an := analyze(r)
+			if tt.target != "" {
+				wantTarget(t, an, "Grind size", tt.target, tt.outside)
+			} else if s, ok := findSug(an, "Grind size"); ok {
+				t.Errorf("unexpected grind suggestion: %+v", s)
+			}
+		})
+	}
+}
+
+func TestGrindWindowInReport(t *testing.T) {
+	r := tuningRecipe()
+	r.Grind = "medium-fine" // recipe text and roast guidance need not agree
+	click := 72
+	r.GrindNumber = &click
+	report := renderAnalysis(analyze(r), 80)
+	for _, want := range []string{"medium-fine | 60-70 | 72", "✓ Grind size", "window medium (70-80)"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("missing %q in report:\n%s", want, report)
+		}
+	}
+	r.GrindNumber = nil
+	if report := renderAnalysis(analyze(r), 80); !strings.Contains(report, "– Grind size") {
+		t.Errorf("an unrecorded setting should not be flagged as outside the window:\n%s", report)
+	}
+}
+
 func TestTrendUsesIntermediateCups(t *testing.T) {
 	for _, tt := range []struct {
 		scores []int // newest first

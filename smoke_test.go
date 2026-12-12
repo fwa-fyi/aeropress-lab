@@ -76,8 +76,12 @@ func TestEndToEnd(t *testing.T) {
 	d.text("90")
 	d.send(keyMsg(tea.KeyEnter)) // -> Brew time
 	d.text("90")
-	for i := 0; i < 6; i++ {
-		d.send(keyMsg(tea.KeyEnter)) // -> Grind, Method, Filter, Agitation, Notes, save
+	d.send(keyMsg(tea.KeyEnter)) // -> Grind
+	d.text("medium")
+	d.send(keyMsg(tea.KeyEnter)) // -> Grind setting
+	d.text("72")
+	for range len(a.form.fields) - fGrindNumber {
+		d.send(keyMsg(tea.KeyEnter)) // -> Method, Filter, Agitation, Notes, save
 	}
 	if a.tab != tabRecipes {
 		t.Fatalf("expected to land on the Recipes tab, got tab %d", a.tab)
@@ -94,6 +98,9 @@ func TestEndToEnd(t *testing.T) {
 	if created.DoseG != 16 || created.WaterG != 220 || created.TempC != 90 || created.BrewSec != 90 {
 		t.Errorf("saved numbers are wrong: %+v", created)
 	}
+	if got := grindLabel(*created); got != "medium | 70-80 | 72" {
+		t.Errorf("unexpected grind display: %q", got)
+	}
 	if created.Roast != 4 {
 		t.Errorf("default roast should be medium (4), got %d", created.Roast)
 	}
@@ -101,7 +108,7 @@ func TestEndToEnd(t *testing.T) {
 	// --- validation refuses an empty form -----------------------------
 	a.form = newFormView(a, nil)
 	a.tab = tabEditor
-	for i := 0; i < 11; i++ {
+	for range len(a.form.fields) {
 		d.send(keyMsg(tea.KeyEnter)) // walk to the end and hit save
 	}
 	if a.form == nil || a.form.errMsg == "" {

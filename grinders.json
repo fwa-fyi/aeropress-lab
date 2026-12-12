@@ -1,0 +1,15 @@
+{
+  "Kingrinder K7": {
+    "key": "K7",
+    "range": {
+      "grinder": {
+        "from": 0,
+        "to": 125
+      },
+      "aeropress": {
+        "from": 40,
+        "to": 100
+      }
+    }
+  }
+}

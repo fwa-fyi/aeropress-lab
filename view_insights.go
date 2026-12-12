@@ -195,11 +195,19 @@ func renderAnalysis(an Analysis, w int) string {
 	sb.WriteString("\n" + styleSection.Render("Roast window ("+b.Name+")") + "\n")
 	for _, c := range an.BandChecks {
 		mark, markStyle := "✓", styleGood
-		if !c.OK {
+		switch {
+		case c.Unchecked:
+			mark, markStyle = "–", styleHint
+		case !c.OK:
 			mark, markStyle = "⚠", styleWarn
 		}
-		sb.WriteString(fmt.Sprintf("  %s %-11s %-9s window %s\n",
-			markStyle.Render(mark), c.Param, c.Current, c.Window))
+		line := fmt.Sprintf("%-11s %-9s window %s", c.Param, c.Current, c.Window)
+		if lipgloss.Width(line)+4 <= w {
+			sb.WriteString("  " + markStyle.Render(mark) + " " + line + "\n")
+		} else {
+			sb.WriteString("  " + markStyle.Render(mark) + " " + c.Param + " " + c.Current + "\n")
+			sb.WriteString(styleHint.PaddingLeft(4).Render(wrapText("window "+c.Window, w-4)) + "\n")
+		}
 	}
 	sb.WriteString(styleHint.Render(wrapIndent(b.Hint, w-2)) + "\n")
 
