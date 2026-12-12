@@ -1,4 +1,4 @@
-# ☕ AeroPress Brew Lab
+# AeroPress Brew Lab
 
 A small TUI for managing AeroPress recipes **and evaluating them** — no timer,
 just recipes, cup scores and concrete advice on how to tune the next brew.
