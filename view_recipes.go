@@ -16,9 +16,9 @@ type recipeItem struct{ r Recipe }
 func (i recipeItem) Title() string       { return i.r.Name }
 func (i recipeItem) FilterValue() string { return i.r.Name }
 func (i recipeItem) Description() string {
-	return fmt.Sprintf("%s roast · %s · %.1f g → %s · %.0f°C · %d s · %d evals",
+	return fmt.Sprintf("%s roast · %s · %.1f g → %s · %s · %d s · %d evals",
 		bandFor(i.r.Roast).Name, i.r.Method, i.r.DoseG, i.r.RatioLabel(),
-		i.r.TempC, i.r.BrewSec, len(i.r.Evals))
+		tempLabel(i.r.TempC), i.r.BrewSec, len(i.r.Evals))
 }
 
 // newList builds a themed list with the help bar disabled (our own footer
@@ -259,7 +259,7 @@ func recipeDetail(r Recipe, w int) string {
 	rows := [][2]string{
 		{"Coffee", fmt.Sprintf("%.1f g", r.DoseG)},
 		{"Water", fmt.Sprintf("%.0f g  (%s)", r.WaterG, r.RatioLabel())},
-		{"Temperature", fmt.Sprintf("%.0f°C   (window %.0f–%.0f°C)", r.TempC, b.TempMin, b.TempMax)},
+		{"Temperature", fmt.Sprintf("%s   (window %.0f–%.0f°C)", tempLabel(r.TempC), b.TempMin, b.TempMax)},
 		{"Brew time", fmt.Sprintf("%d s    (window %d–%d s)", r.BrewSec, b.TimeMin, b.TimeMax)},
 		{"Grind", grindLabel(r)},
 		{"Agitation", agitationLabel(r)},
@@ -283,9 +283,13 @@ func recipeDetail(r Recipe, w int) string {
 		shown := 0
 		for i := len(r.Evals) - 1; i >= 0 && shown < 12; i-- {
 			e := r.Evals[i]
+			date := e.Date.Format("2006-01-02")
+			if e.BrewRevision != r.BrewRevision {
+				date += "*"
+			}
 			overall := fmt.Sprintf("%4s", fmt.Sprintf("%d/7", e.Overall))
 			sb.WriteString(fmt.Sprintf("  %-10s  %2d %2d %2d %2d %2d %2d  %4s  %s\n",
-				e.Date.Format("2006-01-02"),
+				date,
 				e.Acidity, e.Sweetness, e.Bitterness, e.Body, e.Aroma, e.Aftertaste,
 				scoreStyle(e.Overall).Render(overall),
 				styleHint.Render(truncate(e.Notes, max(8, w-39)))))
@@ -295,12 +299,15 @@ func recipeDetail(r Recipe, w int) string {
 			sb.WriteString(styleHint.Render(fmt.Sprintf("  … %d older entries\n", len(r.Evals)-shown)))
 		}
 		an := analyze(r)
+		if an.Earlier > 0 {
+			sb.WriteString(styleHint.Render("  * Earlier brew settings") + "\n")
+		}
 		if an.Samples > 0 {
 			var parts []string
 			for _, ax := range sensoryAxes {
 				parts = append(parts, fmt.Sprintf("%s %.1f", ax.Key[:2], an.Averages[ax.Key]))
 			}
-			avg := fmt.Sprintf("avg of last %d: %s · overall %.1f",
+			avg := fmt.Sprintf("current settings, avg of latest %d: %s · overall %.1f",
 				an.Samples, strings.Join(parts, " "), an.OverallAvg)
 			for _, ln := range strings.Split(wrapText(avg, w-2), "\n") {
 				sb.WriteString("  " + styleHint.Render(ln) + "\n")

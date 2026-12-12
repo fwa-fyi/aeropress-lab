@@ -61,47 +61,29 @@ have scored a single brew.
 
 ## The evaluation system
 
-After a brew, score each axis **1 (low) – 7 (high)**:
+After a brew, score each sensory axis **1 (low intensity) – 7 (high intensity)**. Higher isn't necessarily better; **Overall** is how much you liked the cup.
 
 | Axis       | What you are rating                                   |
 |------------|-------------------------------------------------------|
 | Acidity    | brightness vs. flatness                               |
 | Sweetness  | sugary vs. dull                                       |
-| Bitterness | harsh/ashy vs. clean (the over-extraction signal)     |
+| Bitterness | how pronounced the bitterness is                      |
 | Body       | heavy/syrupy vs. watery                               |
 | Aroma      | fragrance of crust and cup                            |
 | Aftertaste | how long the finish lingers                           |
 | Overall    | your gut score for the cup                            |
 
-From the history the app derives:
+Insights uses up to five recent ratings **for the current brew settings**. It shows average intensity, an overall verdict and a trend fitted across the recent overall scores. A fitted change of at least one overall point counts as improving or declining; one cup alone can't show a trend.
 
-* **averages** of the last five evaluations (recent brews outweigh old ones),
-* **balance index** — 100 means all six senses are equally expressed,
-  0 means one note dominates,
-* **trend** — is the overall score improving ↑, steady → or declining ↓,
-* a **verdict** (excellent … revisit the fundamentals).
+Changing a brewing parameter (including scaling the dose and water) starts a new revision. Earlier ratings stay in recipe history, but no longer guide tuning. Name and notes edits don't start a new revision. Ratings from existing recipe files without revision data are treated as belonging to the initial settings.
 
 ## How recipes get tuned
 
-The Insights report combines two layers:
+The roast window is a starting point, not a goal. Without ratings, the report suggests moving outlying parameters to the closest edge of the window. Once you rate a cup, the window stays visible for reference but doesn't override the tasting advice.
 
-1. **Roast-window checks** (always available): temperature, brew time and
-   dose ratio are compared against the band for the recipe's roast level.
-2. **Score-driven rules** (once you have evaluations, averaged over the last
-   five brews):
-   * *bitter + not sweet* → over-extraction: cooler water, shorter time,
-     coarser grind, less agitation;
-   * *sour + not sweet* → under-extraction: hotter water, longer time,
-     finer grind, more agitation;
-   * *high acidity + high bitterness* → harsh cup: cool slightly, coarsen;
-   * *thin body* → finer grind, stronger ratio, metal/double-paper filter;
-   * *flat profile* → more agitation, a touch more heat.
+Taste-based advice looks for a pattern in a majority of recent cups, not just in averaged scores. Bitterness with low sweetness can suggest easing extraction; high acidity with low sweetness can suggest increasing it. High acidity and bitterness together, or disagreement across cups, call for a repeat before changing settings. Without a competing extraction signal, thin body can prompt a strength test (a slightly higher dose at the same water amount), and flatness can prompt a small increase in extraction. Advice from a single cup is tentative.
 
-Rules are **merged per parameter** (never two conflicting changes for one
-dial), evaluation-driven targets are **clamped back into the roast window**,
-and the result is sorted by priority — `fix first`, `worth trying`,
-`optional`. Brew it again, score it, and the next report reacts to the
-result: a simple closed tuning loop.
+Try the first experiment **or** one alternative, not all of them at once. Taste-driven targets stay within the editor's limits but may step outside the roast window; the report labels those targets. Brew again and rate the new settings before making another change.
 
 ## Files
 
@@ -109,7 +91,7 @@ result: a simple closed tuning loop.
 |---------------------|-------------------------------------------------------|
 | `main.go`           | entry point, data-file flag                           |
 | `store.go`          | recipe/evaluation model, JSON persistence             |
-| `tuning.go`         | roast windows, averages, balance, tuning rules        |
+| `tuning.go`         | roast windows, rating summaries, and tuning rules     |
 | `app.go`            | root model: tabs, header/footer, help screen          |
 | `view_recipes.go`   | browser, recipe detail with evaluation history        |
 | `view_brew.go`      | brewing sheet for one recipe and the coffee/water calculator |
@@ -124,9 +106,10 @@ result: a simple closed tuning loop.
 go test ./...
 ```
 
-* `tuning_test.go` — the rules: over/under-extraction, window clamping,
-  suggestion merging, balance/trend, and a healthy recipe that suggests
-  nothing;
+* `tuning_test.go` — taste signals, bounded adjustments, conflicting ratings,
+  roast-window guidance and trends;
+* `evaluation_test.go` — revision tracking through edits, ratings and batch
+  scaling; safe retry when a rating cannot be saved;
 * `smoke_test.go` — walks the whole UI (create → validate → rate → report →
   detail → delete) plus a real Bubble Tea program boot/quit;
 * `brew_test.go` — the `b` key from the recipe list/detail and the coffee &

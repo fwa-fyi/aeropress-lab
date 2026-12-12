@@ -3,13 +3,10 @@ package main
 import (
 	"fmt"
 	"math"
-	"sort"
 	"strings"
 )
 
-// roastBand is the recommended parameter window for one roast level.
-// It is guidance, not a rule: the evaluation-driven suggestions can
-// deliberately step outside it (they are marked as such in the report).
+// roastBand is a starting point, not a limit on taste-driven experiments.
 type roastBand struct {
 	Name     string
 	TempMin  float64
@@ -61,7 +58,6 @@ var roastBands = map[int]roastBand{
 	},
 }
 
-// bandFor returns the band for a roast level, falling back to medium.
 func bandFor(roast int) roastBand {
 	if b, ok := roastBands[roast]; ok {
 		return b
@@ -69,7 +65,6 @@ func bandFor(roast int) roastBand {
 	return roastBands[4]
 }
 
-// roastOptions builds the select entries for the recipe form: "1 – Light", ...
 func roastOptions() []string {
 	opts := make([]string, 7)
 	for i := 1; i <= 7; i++ {
@@ -78,7 +73,7 @@ func roastOptions() []string {
 	return opts
 }
 
-// sensoryAxes are the six scored senses (Overall is handled separately).
+// sensoryAxes and Evaluation.scores share the order used in the rating form.
 var sensoryAxes = []struct {
 	Key   string
 	Label string
@@ -91,346 +86,241 @@ var sensoryAxes = []struct {
 	{"aftertaste", "Aftertaste"},
 }
 
-// Suggestion is one concrete tuning change for the next brew.
+const (
+	minTempC   = 60
+	maxTempC   = 100
+	minBrewSec = 10
+	maxBrewSec = 600
+)
+
+func (e Evaluation) scores() [7]int {
+	return [7]int{e.Acidity, e.Sweetness, e.Bitterness, e.Body, e.Aroma, e.Aftertaste, e.Overall}
+}
+
+func (e Evaluation) valid() bool {
+	for _, s := range e.scores() {
+		if s < 1 || s > 7 {
+			return false
+		}
+	}
+	return true
+}
+
+// Suggestion is one next-brew experiment, or an alternative to the first.
 type Suggestion struct {
-	Param    string // e.g. "Water temp"
-	Current  string // e.g. "95°C"
-	Target   string // e.g. "93°C" or "one step coarser"
-	Reason   string
-	Priority int // 1 = fix this first
+	Param, Current, Target, Reason string
+	OutsideWindow                  bool
 }
 
-// BandCheck compares one recipe parameter against its roast window.
 type BandCheck struct {
-	Param   string
-	Current string
-	Window  string
-	OK      bool
+	Param, Current, Window string
+	OK                     bool
 }
 
-// Analysis is the full tuning report for one recipe.
 type Analysis struct {
 	Recipe      Recipe
-	Samples     int // evaluations taken into account (last up to 5)
+	Samples     int // up to five valid ratings for the current brew revision
+	Earlier     int // ratings from earlier settings, still in recipe history
+	Invalid     int // current ratings outside the 1–7 scale
 	Averages    map[string]float64
 	OverallAvg  float64
-	Balance     int    // 0..100, how evenly the six senses are expressed
-	Trend       string // improving | steady | declining | not enough data
+	Trend       string
 	Verdict     string
+	Guidance    string
 	Band        roastBand
 	BandChecks  []BandCheck
 	Suggestions []Suggestion
 }
 
-// analyze combines the roast-window baseline with score-driven rules.
 func analyze(r Recipe) Analysis {
 	b := bandFor(r.Roast)
 	an := Analysis{
-		Recipe:     r,
-		Band:       b,
-		Averages:   map[string]float64{},
-		BandChecks: bandChecks(r, b),
-		Trend:      "not enough data",
-		Verdict:    verdictFor(0, 0),
+		Recipe: r, Band: b, BandChecks: bandChecks(r, b),
+		Averages: make(map[string]float64), Trend: "not enough data", Verdict: verdictFor(0, 0),
 	}
-
-	// --- baseline suggestions: work even without any evaluation ----------
-	var sugs []Suggestion
-	temp := fmt.Sprintf("%.0f°C", r.TempC)
-	if r.TempC < b.TempMin {
-		sugs = addSuggestion(sugs, Suggestion{
-			Param: "Water temp", Current: temp,
-			Target:   fmt.Sprintf("%.0f°C", b.TempMin),
-			Reason:   fmt.Sprintf("water is below the %.0f–%.0f°C window for a %s roast", b.TempMin, b.TempMax, b.Name),
-			Priority: 2,
-		})
-	} else if r.TempC > b.TempMax {
-		sugs = addSuggestion(sugs, Suggestion{
-			Param: "Water temp", Current: temp,
-			Target:   fmt.Sprintf("%.0f°C", b.TempMax),
-			Reason:   fmt.Sprintf("water is above the %.0f–%.0f°C window for a %s roast", b.TempMin, b.TempMax, b.Name),
-			Priority: 2,
-		})
-	}
-	if r.BrewSec < b.TimeMin {
-		sugs = addSuggestion(sugs, Suggestion{
-			Param: "Brew time", Current: fmt.Sprintf("%d s", r.BrewSec),
-			Target:   fmt.Sprintf("%d s", b.TimeMin),
-			Reason:   fmt.Sprintf("contact time is short for a %s roast (%d–%d s)", b.Name, b.TimeMin, b.TimeMax),
-			Priority: 2,
-		})
-	} else if r.BrewSec > b.TimeMax {
-		sugs = addSuggestion(sugs, Suggestion{
-			Param: "Brew time", Current: fmt.Sprintf("%d s", r.BrewSec),
-			Target:   fmt.Sprintf("%d s", b.TimeMax),
-			Reason:   fmt.Sprintf("contact time exceeds the %d–%d s window for a %s roast", b.TimeMin, b.TimeMax, b.Name),
-			Priority: 2,
-		})
-	}
-	if ratio := r.Ratio(); ratio > 0 {
+	// Ratings are appended in logging order. Walk backwards to select the
+	// latest usable cups without changing the order of the stored history.
+	var recent []Evaluation
+	for i := len(r.Evals) - 1; i >= 0; i-- {
+		e := r.Evals[i]
 		switch {
-		case ratio > b.RatioMax+0.05:
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Dose ratio", Current: r.RatioLabel(),
-				Target:   "1:" + fmtRatio(b.RatioMax),
-				Reason:   fmt.Sprintf("the brew is weaker than the 1:%s–1:%s window for a %s roast", fmtRatio(b.RatioMin), fmtRatio(b.RatioMax), b.Name),
-				Priority: 3,
-			})
-		case ratio < b.RatioMin-0.05:
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Dose ratio", Current: r.RatioLabel(),
-				Target:   "1:" + fmtRatio(b.RatioMin),
-				Reason:   fmt.Sprintf("the brew is stronger than the 1:%s–1:%s window for a %s roast", fmtRatio(b.RatioMin), fmtRatio(b.RatioMax), b.Name),
-				Priority: 3,
-			})
+		case e.BrewRevision != r.BrewRevision:
+			an.Earlier++
+		case !e.valid():
+			an.Invalid++
+		case len(recent) < 5:
+			recent = append(recent, e)
 		}
 	}
-
-	// --- score-driven suggestions: need at least one evaluation ---------
-	n := len(r.Evals)
-	samples := n
-	if samples > 5 {
-		samples = 5 // weight recent brews, ignore ancient history
-	}
-	start := n - samples
-	if samples > 0 {
-		sums := map[string]float64{}
-		for _, e := range r.Evals[start:] {
-			sums["acidity"] += float64(e.Acidity)
-			sums["sweetness"] += float64(e.Sweetness)
-			sums["bitterness"] += float64(e.Bitterness)
-			sums["body"] += float64(e.Body)
-			sums["aroma"] += float64(e.Aroma)
-			sums["aftertaste"] += float64(e.Aftertaste)
-			sums["overall"] += float64(e.Overall)
-		}
-		for k, v := range sums {
-			an.Averages[k] = v / float64(samples)
-		}
-	}
-	an.Samples = samples
-
-	if samples > 0 {
-		av := an.Averages
-		acid, sweet, bitter := av["acidity"], av["sweetness"], av["bitterness"]
-		body, after, overall := av["body"], av["aftertaste"], av["overall"]
-		an.OverallAvg = overall
-		an.Balance = balanceIndex(av)
-		an.Trend = trendOf(r.Evals[start:])
-		an.Verdict = verdictFor(overall, samples)
-
-		// Symptom rules. Each rule proposes a set of parameter changes;
-		// addSuggestion merges rules that touch the same parameter.
-		over := bitter >= 4.5 && sweet <= 4.0
-		under := acid >= 4.5 && sweet <= 4.0 && bitter < 4.5
-		harsh := !over && acid >= 4.5 && bitter >= 4.5
-		thin := body <= 3.5
-		flat := !over && !under && !harsh && acid < 4.5 && sweet <= 3.5 && bitter <= 3.5
-
-		if over {
-			// Evaluation rules are clamped to the roast window so the report
-			// never contradicts itself with two different targets.
-			cool := math.Max(75, r.TempC-2)
-			if cool > b.TempMax {
-				cool = b.TempMax
-			}
-			short := int(math.Round(float64(r.BrewSec) * 0.85))
-			if short > b.TimeMax {
-				short = b.TimeMax
-			}
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Water temp", Current: temp, Target: fmt.Sprintf("%.0f°C", cool),
-				Reason:   fmt.Sprintf("bitterness %.1f against sweetness %.1f reads as over-extraction — cool the water ~2°C", bitter, sweet),
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Brew time", Current: fmt.Sprintf("%d s", r.BrewSec), Target: fmt.Sprintf("%d s", short),
-				Reason:   "shorten contact by about 15% to stop the bitter compounds",
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Grind size", Current: grindLabel(r), Target: "one step coarser",
-				Reason:   "a coarser grind slows extraction and cleans up the finish",
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Agitation", Current: agitationLabel(r), Target: "stir less",
-				Reason:   "less turbulence keeps you from extracting the harsh parts",
-				Priority: 2,
-			})
-		}
-		if under {
-			warm := math.Min(96, r.TempC+2)
-			if warm < b.TempMin {
-				warm = b.TempMin
-			}
-			longer := int(math.Round(float64(r.BrewSec) * 1.15))
-			if longer < b.TimeMin {
-				longer = b.TimeMin
-			}
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Water temp", Current: temp, Target: fmt.Sprintf("%.0f°C", warm),
-				Reason:   fmt.Sprintf("acidity %.1f with low sweetness %.1f reads as under-extraction — raise the water ~2°C", acid, sweet),
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Brew time", Current: fmt.Sprintf("%d s", r.BrewSec), Target: fmt.Sprintf("%d s", longer),
-				Reason:   "extend contact by about 15% to finish the extraction",
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Grind size", Current: grindLabel(r), Target: "one step finer",
-				Reason:   "a finer grind gives the water more to work with",
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Agitation", Current: agitationLabel(r), Target: "add one stir",
-				Reason:   "one extra stir early on evens out an uneven extraction",
-				Priority: 2,
-			})
-		}
-		if harsh {
-			cool := math.Max(75, r.TempC-1)
-			if cool > b.TempMax {
-				cool = b.TempMax
-			}
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Water temp", Current: temp, Target: fmt.Sprintf("%.0f°C", cool),
-				Reason:   fmt.Sprintf("high acidity %.1f together with bitterness %.1f means a harsh cup — cool slightly and even out the pour", acid, bitter),
-				Priority: 1,
-			})
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Grind size", Current: grindLabel(r), Target: "one step coarser",
-				Reason:   "coarsening reduces the sharp, ashy edge",
-				Priority: 1,
-			})
-		}
-		if thin {
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Grind size", Current: grindLabel(r), Target: "one step finer",
-				Reason:   fmt.Sprintf("body %.1f is light — a finer grind builds viscosity", body),
-				Priority: 2,
-			})
-			if ratio := r.Ratio(); ratio > b.RatioMax+0.05 {
-				sugs = addSuggestion(sugs, Suggestion{
-					Param: "Dose ratio", Current: r.RatioLabel(), Target: "1:" + fmtRatio(b.RatioMin),
-					Reason:   "strengthen the ratio to give the cup more weight",
-					Priority: 2,
-				})
-			} else if r.DoseG > 0 {
-				sugs = addSuggestion(sugs, Suggestion{
-					Param: "Dose ratio", Current: r.RatioLabel(), Target: fmt.Sprintf("%.0f g coffee", r.DoseG+1),
-					Reason:   "add about 1 g of coffee (or cut the water) for more body",
-					Priority: 3,
-				})
-			}
-			if strings.EqualFold(r.Filter, "Paper") {
-				sugs = addSuggestion(sugs, Suggestion{
-					Param: "Filter", Current: r.Filter, Target: "metal or double paper",
-					Reason:   "a metal or double filter lets more oils through and adds body",
-					Priority: 3,
-				})
-			}
-		}
-		if flat {
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Agitation", Current: agitationLabel(r), Target: "stir more",
-				Reason:   fmt.Sprintf("the profile is flat (sweetness %.1f, bitterness %.1f, acidity %.1f) — more agitation wakes it up", sweet, bitter, acid),
-				Priority: 2,
-			})
-			if r.TempC <= b.TempMax {
-				warm := math.Min(96, r.TempC+1)
-				if warm > b.TempMax {
-					warm = b.TempMax
-				}
-				sugs = addSuggestion(sugs, Suggestion{
-					Param: "Water temp", Current: temp, Target: fmt.Sprintf("%.0f°C", warm),
-					Reason:   "a touch more heat will lift the dull notes",
-					Priority: 3,
-				})
-			}
-		}
-		if after <= 3 && overall >= 4 {
-			sugs = addSuggestion(sugs, Suggestion{
-				Param: "Dose ratio", Current: r.RatioLabel(), Target: "a little stronger",
-				Reason:   fmt.Sprintf("aftertaste %.1f is short — a slightly stronger ratio extends the finish", after),
-				Priority: 3,
-			})
-		}
+	an.Samples = len(recent)
+	if an.Samples == 0 {
+		an.Guidance = "Brew and rate these settings to get taste-based advice. The roast window is only a starting point."
+		an.Suggestions = baselineSuggestions(r, b)
+		return an
 	}
 
-	sort.SliceStable(sugs, func(i, j int) bool { return sugs[i].Priority < sugs[j].Priority })
-	an.Suggestions = sugs
+	var overall int
+	for _, e := range recent {
+		scores := e.scores()
+		for i, ax := range sensoryAxes {
+			an.Averages[ax.Key] += float64(scores[i])
+		}
+		overall += e.Overall
+	}
+	for k := range an.Averages {
+		an.Averages[k] /= float64(an.Samples)
+	}
+	an.OverallAvg = float64(overall) / float64(an.Samples)
+	an.Averages["overall"] = an.OverallAvg
+	an.Trend = trendOf(recent)
+	an.Verdict = verdictFor(an.OverallAvg, an.Samples)
+	an.Guidance, an.Suggestions = tasteSuggestions(r, b, recent, an.OverallAvg)
 	return an
 }
 
-// bandChecks compares the recipe parameters with the roast window.
+func baselineSuggestions(r Recipe, b roastBand) []Suggestion {
+	var sugs []Suggestion
+	if target := math.Max(b.TempMin, math.Min(b.TempMax, r.TempC)); target != r.TempC && tempLabel(target) != tempLabel(r.TempC) {
+		sugs = append(sugs, Suggestion{Param: "Water temp", Current: tempLabel(r.TempC), Target: tempLabel(target), Reason: "Try the nearest edge of the roast window before judging this cup."})
+	}
+	if target := clamp(r.BrewSec, b.TimeMin, b.TimeMax); target != r.BrewSec {
+		sugs = append(sugs, Suggestion{Param: "Brew time", Current: timeLabel(r.BrewSec), Target: timeLabel(target), Reason: "Try the nearest edge of the suggested contact-time window."})
+	}
+	if ratio := r.Ratio(); ratio > 0 && !ratioInBand(ratio, b) {
+		target := math.Max(b.RatioMin, math.Min(b.RatioMax, ratio))
+		sugs = append(sugs, Suggestion{Param: "Dose ratio", Current: r.RatioLabel(), Target: "1:" + fmtRatio(target), Reason: "Use the nearest edge of the suggested strength window; keep the coffee dose fixed and adjust the water."})
+	}
+	return sugs
+}
+
+type symptom int
+
+const (
+	noSignal symptom = iota
+	bitterCup
+	sourCup
+	harshCup
+)
+
+func extractionSignal(e Evaluation) symptom {
+	// Strong acidity and bitterness together are ambiguous, even if the cup
+	// isn't sweet. Don't prescribe more or less extraction based on that alone.
+	switch {
+	case e.Acidity >= 5 && e.Bitterness >= 5:
+		return harshCup
+	case e.Bitterness >= 5 && e.Sweetness <= 4:
+		return bitterCup
+	case e.Acidity >= 5 && e.Sweetness <= 4:
+		return sourCup
+	default:
+		return noSignal
+	}
+}
+
+func tasteSuggestions(r Recipe, b roastBand, recent []Evaluation, overall float64) (string, []Suggestion) {
+	if overall >= 6 {
+		return "You liked these settings. Keep them as a reference, even if they sit outside the roast window.", nil
+	}
+	var votes [harshCup + 1]int
+	var thin, flat int
+	for _, e := range recent {
+		votes[extractionSignal(e)]++
+		if e.Body <= 3 {
+			thin++
+		}
+		if e.Acidity <= 3 && e.Sweetness <= 3 && e.Bitterness <= 3 {
+			flat++
+		}
+	}
+	half := len(recent) / 2
+	switch {
+	case votes[harshCup] > half:
+		return "High acidity and bitterness together don't point to a clear extraction direction. Repeat these settings with a consistent pour, stir and press before changing a dial.", nil
+	case votes[bitterCup] > half:
+		return extractionExperiment(r, b, "Bitterness with low sweetness can indicate too much extraction.", -1)
+	case votes[sourCup] > half:
+		return extractionExperiment(r, b, "High acidity with low sweetness can indicate too little extraction.", 1)
+	case votes[noSignal] != len(recent):
+		return "Recent cups don't agree on an extraction pattern. Repeat these settings before tuning.", nil
+	case thin > half && r.Ratio() > 0:
+		dose := math.Round((r.DoseG+r.DoseG*0.05)*10) / 10
+		if dose > r.DoseG && !math.IsInf(dose, 0) {
+			return "Light body can be a strength issue rather than an extraction issue.", []Suggestion{{
+				Param: "Coffee dose", Current: fmtGrams(r.DoseG), Target: fmtGrams(dose),
+				Reason:        "Keep the water amount fixed and use about 5% more coffee to test a stronger cup.",
+				OutsideWindow: !ratioInBand(r.WaterG/dose, b),
+			}}
+		}
+	case flat > half:
+		return extractionExperiment(r, b, "The cup reads as flat. A small increase in extraction may help.", 1)
+	}
+	return "No clear tuning signal. Repeat these settings or describe what you'd like to change in the tasting notes for your next comparison.", nil
+}
+
+func extractionExperiment(r Recipe, b roastBand, guidance string, direction int) (string, []Suggestion) {
+	var sugs []Suggestion
+	add := func(param, current, target, reason string, outside bool) {
+		if current != target {
+			sugs = append(sugs, Suggestion{param, current, target, reason, outside})
+		}
+	}
+	if r.TempC >= minTempC && r.TempC <= maxTempC {
+		target := math.Max(minTempC, math.Min(maxTempC, r.TempC+float64(2*direction)))
+		add("Water temp", tempLabel(r.TempC), tempLabel(target), "Change only the water temperature to test the extraction direction.", target < b.TempMin || target > b.TempMax)
+	}
+	if r.BrewSec >= minBrewSec && r.BrewSec <= maxBrewSec {
+		step := max(1, int(math.Round(float64(r.BrewSec)*0.15)))
+		target := clamp(r.BrewSec+direction*step, minBrewSec, maxBrewSec)
+		add("Brew time", timeLabel(r.BrewSec), timeLabel(target), "Try a different contact time while keeping temperature and grind fixed.", target < b.TimeMin || target > b.TimeMax)
+	}
+	if strings.TrimSpace(r.Grind) != "" {
+		target := "one step finer"
+		if direction < 0 {
+			target = "one step coarser"
+		}
+		add("Grind size", grindLabel(r), target, "Make one small adjustment on your grinder and keep contact time fixed.", false)
+	}
+	if len(sugs) == 0 {
+		guidance += " No temperature or time step is available in that direction; record the grind setting to make it a usable comparison."
+	}
+	return guidance, sugs
+}
+
+func ratioInBand(ratio float64, b roastBand) bool {
+	return ratio >= b.RatioMin-0.05 && ratio <= b.RatioMax+0.05
+}
+
+func tempLabel(temp float64) string { return fmtRatio(temp) + "°C" }
+func timeLabel(seconds int) string  { return fmt.Sprintf("%d s", seconds) }
+
 func bandChecks(r Recipe, b roastBand) []BandCheck {
 	checks := []BandCheck{
-		{
-			Param:   "Water temp",
-			Current: fmt.Sprintf("%.0f°C", r.TempC),
-			Window:  fmt.Sprintf("%.0f–%.0f°C", b.TempMin, b.TempMax),
-			OK:      r.TempC >= b.TempMin && r.TempC <= b.TempMax,
-		},
-		{
-			Param:   "Brew time",
-			Current: fmt.Sprintf("%d s", r.BrewSec),
-			Window:  fmt.Sprintf("%d–%d s", b.TimeMin, b.TimeMax),
-			OK:      r.BrewSec >= b.TimeMin && r.BrewSec <= b.TimeMax,
-		},
+		{"Water temp", tempLabel(r.TempC), fmt.Sprintf("%.0f–%.0f°C", b.TempMin, b.TempMax), r.TempC >= b.TempMin && r.TempC <= b.TempMax},
+		{"Brew time", timeLabel(r.BrewSec), fmt.Sprintf("%d–%d s", b.TimeMin, b.TimeMax), r.BrewSec >= b.TimeMin && r.BrewSec <= b.TimeMax},
 	}
 	if ratio := r.Ratio(); ratio > 0 {
-		checks = append(checks, BandCheck{
-			Param:   "Dose ratio",
-			Current: r.RatioLabel(),
-			Window:  fmt.Sprintf("1:%s–1:%s", fmtRatio(b.RatioMin), fmtRatio(b.RatioMax)),
-			OK:      ratio >= b.RatioMin-0.05 && ratio <= b.RatioMax+0.05,
-		})
+		checks = append(checks, BandCheck{"Dose ratio", r.RatioLabel(), "1:" + fmtRatio(b.RatioMin) + "–1:" + fmtRatio(b.RatioMax), ratioInBand(ratio, b)})
 	}
 	return checks
 }
 
-// addSuggestion appends s, merging it into an existing entry for the same
-// parameter so the report never shows two conflicting changes for one dial.
-func addSuggestion(list []Suggestion, s Suggestion) []Suggestion {
-	for i := range list {
-		if list[i].Param == s.Param {
-			list[i].Reason += "; " + s.Reason
-			if s.Priority <= list[i].Priority {
-				list[i].Priority = s.Priority
-				list[i].Target = s.Target
-			}
-			return list
-		}
-	}
-	return append(list, s)
-}
-
-// balanceIndex rewards an even spread across the six senses: 100 means all
-// scores are equal, 0 means one sense completely dominates.
-func balanceIndex(av map[string]float64) int {
-	min, max := 7.0, 1.0
-	for _, ax := range sensoryAxes {
-		v := av[ax.Key]
-		if v < min {
-			min = v
-		}
-		if v > max {
-			max = v
-		}
-	}
-	return int(math.Round(100 * (1 - (max-min)/6)))
-}
-
-func trendOf(window []Evaluation) string {
-	if len(window) < 2 {
+// trendOf uses the fitted change across all the recent cups (newest first),
+// requiring a full point of change before calling it improving or declining.
+func trendOf(recent []Evaluation) string {
+	if len(recent) < 2 {
 		return "not enough data"
 	}
-	switch d := window[len(window)-1].Overall - window[0].Overall; {
-	case d >= 1:
+	span := float64(len(recent) - 1)
+	var cross, variance float64
+	for i, e := range recent {
+		x := span/2 - float64(i)
+		cross += x * float64(e.Overall)
+		variance += x * x
+	}
+	switch change := cross / variance * span; {
+	case change >= 1:
 		return "improving ↑"
-	case d <= -1:
+	case change <= -1:
 		return "declining ↓"
 	default:
 		return "steady →"
@@ -439,7 +329,7 @@ func trendOf(window []Evaluation) string {
 
 func verdictFor(avg float64, samples int) string {
 	if samples == 0 {
-		return "no evaluations yet"
+		return "no usable ratings for these settings"
 	}
 	switch {
 	case avg >= 6:
@@ -447,7 +337,7 @@ func verdictFor(avg float64, samples int) string {
 	case avg >= 5:
 		return "very good"
 	case avg >= 4:
-		return "good, with clear room to tune"
+		return "good, with room to tune"
 	case avg >= 3:
 		return "needs work"
 	default:

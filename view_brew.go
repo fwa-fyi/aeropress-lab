@@ -165,9 +165,10 @@ func (v *brewView) apply() {
 		v.app.status = "Nothing to apply – the calculator matches the recipe"
 		return
 	}
-	r.DoseG, r.WaterG = v.calc.dose, v.calc.water
-	r.UpdatedAt = time.Now()
-	if err := v.app.store.Save(); err != nil {
+	updated := *r
+	updated.DoseG, updated.WaterG = v.calc.dose, v.calc.water
+	updated.UpdatedAt = time.Now()
+	if err := v.app.store.saveRecipe(updated); err != nil {
 		v.app.status = "Save failed: " + err.Error()
 		return
 	}
@@ -249,15 +250,15 @@ func brewScreen(r Recipe, c ratioCalc, w int) string {
 	var sb strings.Builder
 
 	sb.WriteString(styleSection.Render("Brew: "+r.Name) + "\n")
-	meta := fmt.Sprintf("%s roast (level %d) · %s · %s filter · %.0f°C · %d s · %s",
-		b.Name, r.Roast, r.Method, r.Filter, r.TempC, r.BrewSec, grindLabel(r))
+	meta := fmt.Sprintf("%s roast (level %d) · %s · %s filter · %s · %d s · %s",
+		b.Name, r.Roast, r.Method, r.Filter, tempLabel(r.TempC), r.BrewSec, grindLabel(r))
 	sb.WriteString(styleHint.Render(wrapText(meta, w-2)) + "\n\n")
 
 	sb.WriteString(styleSection.Render("Recipe as saved") + "\n")
 	rows := [][2]string{
 		{"Coffee", fmtGrams(r.DoseG)},
 		{"Water", fmtGrams(r.WaterG) + "  (" + r.RatioLabel() + ")"},
-		{"Temperature", fmt.Sprintf("%.0f°C   (window %.0f–%.0f°C)", r.TempC, b.TempMin, b.TempMax)},
+		{"Temperature", fmt.Sprintf("%s   (window %.0f–%.0f°C)", tempLabel(r.TempC), b.TempMin, b.TempMax)},
 		{"Brew time", fmt.Sprintf("%d s    (window %d–%d s)", r.BrewSec, b.TimeMin, b.TimeMax)},
 		{"Grind", grindLabel(r)},
 		{"Agitation", agitationLabel(r)},
@@ -322,7 +323,7 @@ func windowLine(b roastBand, ratio float64) string {
 		return styleHint.Render("this recipe has no ratio yet – set a coffee dose and a water amount")
 	}
 	label := "1:" + fmtRatio(ratio)
-	if ratio < b.RatioMin || ratio > b.RatioMax {
+	if !ratioInBand(ratio, b) {
 		return styleBad.Render(fmt.Sprintf("%s is outside the %s window (%s)", label, b.Name, window))
 	}
 	return styleGood.Render(fmt.Sprintf("%s sits inside the %s window (%s)", label, b.Name, window))

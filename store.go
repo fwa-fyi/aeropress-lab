@@ -13,34 +13,36 @@ import (
 //
 // Roast uses the scale 1..7: 1 = light, 4 = medium, 7 = heavy/dark.
 type Recipe struct {
-	ID        string       `json:"id"`
-	Name      string       `json:"name"`
-	Roast     int          `json:"roast"` // 1 light ... 7 dark
-	DoseG     float64      `json:"dose_g"`
-	WaterG    float64      `json:"water_g"`
-	TempC     float64      `json:"temp_c"`
-	BrewSec   int          `json:"brew_sec"`
-	Grind     string       `json:"grind"`
-	Method    string       `json:"method"` // Standard | Inverted
-	Filter    string       `json:"filter"` // Paper | Double paper | Metal
-	Agitation string       `json:"agitation"`
-	Notes     string       `json:"notes"`
-	Evals     []Evaluation `json:"evals"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Roast        int          `json:"roast"` // 1 light ... 7 dark
+	DoseG        float64      `json:"dose_g"`
+	WaterG       float64      `json:"water_g"`
+	TempC        float64      `json:"temp_c"`
+	BrewSec      int          `json:"brew_sec"`
+	Grind        string       `json:"grind"`
+	Method       string       `json:"method"` // Standard | Inverted
+	Filter       string       `json:"filter"` // Paper | Double paper | Metal
+	Agitation    string       `json:"agitation"`
+	Notes        string       `json:"notes"`
+	Evals        []Evaluation `json:"evals"`
+	BrewRevision uint64       `json:"brew_revision,omitempty"`
+	CreatedAt    time.Time    `json:"created_at"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 }
 
 // Evaluation scores one brewed cup on a 1..7 scale per sensory axis.
 type Evaluation struct {
-	Date       time.Time `json:"date"`
-	Acidity    int       `json:"acidity"`
-	Sweetness  int       `json:"sweetness"`
-	Bitterness int       `json:"bitterness"`
-	Body       int       `json:"body"`
-	Aroma      int       `json:"aroma"`
-	Aftertaste int       `json:"aftertaste"`
-	Overall    int       `json:"overall"`
-	Notes      string    `json:"notes"`
+	Date         time.Time `json:"date"`
+	BrewRevision uint64    `json:"brew_revision,omitempty"`
+	Acidity      int       `json:"acidity"`
+	Sweetness    int       `json:"sweetness"`
+	Bitterness   int       `json:"bitterness"`
+	Body         int       `json:"body"`
+	Aroma        int       `json:"aroma"`
+	Aftertaste   int       `json:"aftertaste"`
+	Overall      int       `json:"overall"`
+	Notes        string    `json:"notes"`
 }
 
 // Ratio returns water grams per gram of coffee (e.g. 14.7 for a 1:14.7 brew).
@@ -113,12 +115,42 @@ func (s *Store) Find(id string) *Recipe {
 // Upsert inserts or replaces a recipe by ID.
 func (s *Store) Upsert(r Recipe) {
 	for i := range s.Recipes {
-		if s.Recipes[i].ID == r.ID {
+		if old := s.Recipes[i]; old.ID == r.ID {
+			r.BrewRevision = old.BrewRevision
+			if !sameBrew(old, r) {
+				r.BrewRevision++
+			}
 			s.Recipes[i] = r
 			return
 		}
 	}
 	s.Recipes = append(s.Recipes, r)
+}
+
+// sameBrew ignores metadata edits but treats scaling the batch as a brew change.
+func sameBrew(a, b Recipe) bool {
+	return a.Roast == b.Roast && a.DoseG == b.DoseG && a.WaterG == b.WaterG &&
+		a.TempC == b.TempC && a.BrewSec == b.BrewSec && a.Grind == b.Grind &&
+		a.Method == b.Method && a.Filter == b.Filter && a.Agitation == b.Agitation
+}
+
+// saveRecipe rolls back the in-memory change if it cannot be persisted.
+func (s *Store) saveRecipe(r Recipe) error {
+	old := s.Find(r.ID)
+	var previous Recipe
+	if old != nil {
+		previous = *old
+	}
+	s.Upsert(r)
+	if err := s.Save(); err != nil {
+		if old != nil {
+			*old = previous
+		} else {
+			s.Recipes = s.Recipes[:len(s.Recipes)-1]
+		}
+		return err
+	}
+	return nil
 }
 
 // Delete removes a recipe by ID and reports whether it existed.

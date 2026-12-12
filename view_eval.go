@@ -172,24 +172,31 @@ func (v *evalView) updateRating(k tea.KeyMsg) tea.Cmd {
 func (v *evalView) save() tea.Cmd {
 	st := v.rating
 	e := Evaluation{
-		Date:       time.Now(),
-		Acidity:    st.scores[0],
-		Sweetness:  st.scores[1],
-		Bitterness: st.scores[2],
-		Body:       st.scores[3],
-		Aroma:      st.scores[4],
-		Aftertaste: st.scores[5],
-		Overall:    st.scores[6],
-		Notes:      strings.TrimSpace(st.notes.Value()),
+		Date:         time.Now(),
+		BrewRevision: st.recipe.BrewRevision,
+		Acidity:      st.scores[0],
+		Sweetness:    st.scores[1],
+		Bitterness:   st.scores[2],
+		Body:         st.scores[3],
+		Aroma:        st.scores[4],
+		Aftertaste:   st.scores[5],
+		Overall:      st.scores[6],
+		Notes:        strings.TrimSpace(st.notes.Value()),
 	}
 	r := v.app.store.Find(st.recipe.ID)
 	if r == nil {
 		v.rating = nil
 		return nil
 	}
-	r.Evals = append(r.Evals, e)
-	r.UpdatedAt = time.Now()
-	if err := v.app.store.Save(); err != nil {
+	if r.BrewRevision != st.recipe.BrewRevision {
+		v.rating = nil
+		v.app.status = "Recipe settings changed – reopen the rating form"
+		return nil
+	}
+	updated := *r
+	updated.Evals = append(r.Evals[:len(r.Evals):len(r.Evals)], e)
+	updated.UpdatedAt = e.Date
+	if err := v.app.store.saveRecipe(updated); err != nil {
 		v.app.status = "Save failed: " + err.Error()
 		return nil
 	}
@@ -225,22 +232,22 @@ func ratingView(st ratingState, w int) string {
 	var sb strings.Builder
 
 	sb.WriteString(styleSection.Render("Evaluate: "+r.Name) + "\n")
-	meta := fmt.Sprintf("%s roast · %.1f g → %s · %.0f°C · %d s · %s",
-		b.Name, r.DoseG, r.RatioLabel(), r.TempC, r.BrewSec, grindLabel(r))
+	meta := fmt.Sprintf("%s roast · %.1f g → %s · %s · %d s · %s",
+		b.Name, r.DoseG, r.RatioLabel(), tempLabel(r.TempC), r.BrewSec, grindLabel(r))
 	sb.WriteString(styleHint.Render(wrapText(meta, w)) + "\n")
 	window := fmt.Sprintf("your window: %.0f–%.0f°C · %d–%d s · 1:%s–1:%s",
 		b.TempMin, b.TempMax, b.TimeMin, b.TimeMax, fmtRatio(b.RatioMin), fmtRatio(b.RatioMax))
 	sb.WriteString(styleHint.Render(wrapText(window, w)) + "\n\n")
-	sb.WriteString(styleHint.Render("How did this cup taste? 1 = low, 7 = high") + "\n\n")
+	sb.WriteString(styleHint.Render(wrapText("Sensory scores: 1 = low, 7 = high (not good or bad). Overall: 1 = disliked, 7 = loved.", w)) + "\n\n")
 
 	row := func(idx int, label string, score int, big bool) string {
 		selected := idx == st.idx
 		name := padRight(label, 12)
 		bar := scoreBar(score)
 		num := fmt.Sprintf("%d/7", score)
-		numStyle := scoreStyle(score)
+		numStyle := styleValue
 		if big {
-			numStyle = numStyle.Bold(true)
+			numStyle = scoreStyle(score).Bold(true)
 		}
 		if selected {
 			return styleSelRow.Render("▸") + " " + styleSelRow.Render(name) + " " +

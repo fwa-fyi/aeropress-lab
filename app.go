@@ -262,24 +262,15 @@ func helpView() string {
 
 	b.WriteString(styleSection.Render("Evaluation (no timer needed)") + "\n")
 	b.WriteString(styleHint.Render(wrapText(
-		"After a brew, score each sense 1 (low) to 7 (high): acidity, sweetness, bitterness, body, aroma, "+
-			"aftertaste, plus an overall score. The app keeps the full history, averages the last five brews, "+
-			"tracks whether the trend is improving, and computes a balance index (100 = every sense equally "+
-			"expressed, 0 = one sense dominates).", 66)) + "\n\n")
+		"Score each sense by intensity, 1 (low) to 7 (high). Overall is how much you liked the cup. "+
+			"Insights uses up to five recent ratings for the current settings. Changing a brewing parameter "+
+			"starts a fresh set of ratings; earlier cups stay in recipe history.", 66)) + "\n\n")
 
 	b.WriteString(styleSection.Render("How recipes get tuned") + "\n")
 	b.WriteString(styleHint.Render(wrapText(
-		"1. Roast-window checks always run: temperature, brew time and ratio are compared with the band for "+
-			"that roast level.", 66)) + "\n")
-	b.WriteString(styleHint.Render(wrapIndent(
-		"2. Score-driven rules use the average of your last five evaluations: bitter + not sweet reads as "+
-			"over-extraction (cooler water, shorter time, coarser grind, less agitation); sour + not sweet "+
-			"reads as under-extraction (hotter water, longer time, finer grind, more agitation); a thin body "+
-			"asks for a finer grind, a stronger ratio or a metal filter; a flat profile asks for more "+
-			"agitation and a touch more heat.", 62)) + "\n")
-	b.WriteString(styleHint.Render(wrapText(
-		"Rules that touch the same dial are merged, so you get one coherent change per parameter, ordered by "+
-			"priority. Brew it again, score it, and the next report reacts to the result.", 66)) + "\n\n")
+		"Use the roast window as a starting point. After rating a cup, follow taste-based advice instead. "+
+			"If ratings disagree, repeat the brew to confirm the pattern. Otherwise try the first suggestion "+
+			"or one alternative, change only that variable, and rate the next cup.", 66)) + "\n\n")
 
 	b.WriteString(styleSection.Render("Keys") + "\n")
 	b.WriteString(styleHint.Render(

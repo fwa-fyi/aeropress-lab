@@ -13,11 +13,11 @@ import (
 
 // insightsView picks a recipe and shows its tuning report.
 type insightsView struct {
-	app      	*app
-	list     	list.Model
-	viewport	viewport.Model
-	showID   	string // non-empty = report visible
-	w, h     	int
+	app      *app
+	list     list.Model
+	viewport viewport.Model
+	showID   string // non-empty = report visible
+	w, h     int
 }
 
 func newInsightsView(a *app) *insightsView {
@@ -139,8 +139,8 @@ func renderAnalysis(an Analysis, w int) string {
 	var sb strings.Builder
 
 	sb.WriteString(styleSection.Render(r.Name+" – tuning report") + "\n")
-	meta := fmt.Sprintf("%s roast (level %d) · %.1f g → %s · %.0f°C · %d s · %s · %s",
-		b.Name, r.Roast, r.DoseG, r.RatioLabel(), r.TempC, r.BrewSec,
+	meta := fmt.Sprintf("%s roast (level %d) · %.1f g → %s · %s · %d s · %s · %s",
+		b.Name, r.Roast, r.DoseG, r.RatioLabel(), tempLabel(r.TempC), r.BrewSec,
 		grindLabel(r), r.Method)
 	sb.WriteString(styleHint.Render(wrapText(meta, w)) + "\n\n")
 
@@ -158,8 +158,7 @@ func renderAnalysis(an Analysis, w int) string {
 	}
 	head := fmt.Sprintf("Verdict: %s", verdictStyle.Render(an.Verdict))
 	if an.Samples == 0 {
-		sb.WriteString(head + "\n")
-		sb.WriteString(styleHint.Render("No evaluations yet – brew it, then press v to score the cup.") + "\n")
+		sb.WriteString(wrapText(head, w) + "\n")
 	} else {
 		tail := fmt.Sprintf("overall %.1f/7 · %d evaluation%s · trend %s",
 			an.OverallAvg, an.Samples, plural(an.Samples), an.Trend)
@@ -169,12 +168,19 @@ func renderAnalysis(an Analysis, w int) string {
 			sb.WriteString(head + "\n")
 			sb.WriteString(styleHint.Render(wrapIndent(tail, w)) + "\n")
 		}
-		sb.WriteString(fmt.Sprintf("Sensory balance: %s\n", balanceLine(an.Balance)))
+	}
+	if an.Earlier > 0 {
+		note := fmt.Sprintf("%d evaluation%s from earlier settings kept in recipe history, not used here.", an.Earlier, plural(an.Earlier))
+		sb.WriteString(styleHint.Render(wrapText(note, w)) + "\n")
+	}
+	if an.Invalid > 0 {
+		note := fmt.Sprintf("Skipped %d evaluation%s with scores outside 1–7.", an.Invalid, plural(an.Invalid))
+		sb.WriteString(styleHint.Render(wrapText(note, w)) + "\n")
 	}
 
 	// ---- sensory profile ----
 	if an.Samples > 0 {
-		sb.WriteString("\n" + styleSection.Render(fmt.Sprintf("Sensory profile (average of last %d)", an.Samples)) + "\n")
+		sb.WriteString("\n" + styleSection.Render(fmt.Sprintf("Sensory profile (latest %d for these settings)", an.Samples)) + "\n")
 		for _, ax := range sensoryAxes {
 			v := an.Averages[ax.Key]
 			sb.WriteString(fmt.Sprintf("  %s %s %4.1f\n",
@@ -199,16 +205,17 @@ func renderAnalysis(an Analysis, w int) string {
 
 	// ---- suggestions ----
 	sb.WriteString("\n" + styleSection.Render("Tune for your next brew") + "\n")
-	if len(an.Suggestions) == 0 {
-		sb.WriteString(styleGood.Render("  Nothing to change: the parameters sit in the roast window and the scores look healthy.") + "\n")
+	sb.WriteString(styleHint.Render(wrapText(an.Guidance, w)) + "\n")
+	if an.Samples == 1 {
+		sb.WriteString(styleHint.Render(wrapText("Based on one cup; repeat to confirm.", w)) + "\n")
+	}
+	if len(an.Suggestions) > 0 {
+		sb.WriteString(styleHint.Render(wrapText("Change one variable at a time, then rate the next cup.", w)) + "\n")
 	}
 	for i, s := range an.Suggestions {
-		prioPlain, prioStyle := "optional", styleHint
-		switch s.Priority {
-		case 1:
-			prioPlain, prioStyle = "fix first", styleBad
-		case 2:
-			prioPlain, prioStyle = "worth trying", styleWarn
+		prioPlain, prioStyle := "alternative", styleHint
+		if i == 0 {
+			prioPlain, prioStyle = "try first", styleGood
 		}
 		prio := prioStyle.Render(prioPlain)
 		header := fmt.Sprintf("%d. %-12s %s → %s", i+1, padRight(s.Param, 12), s.Current, s.Target)
@@ -220,33 +227,15 @@ func renderAnalysis(an Analysis, w int) string {
 			}
 			sb.WriteString("  " + prio + "\n")
 		}
-		for _, ln := range strings.Split(wrapText(s.Reason, w-5), "\n") {
+		reason := s.Reason
+		if s.OutsideWindow {
+			reason += " This target is outside the roast window."
+		}
+		for _, ln := range strings.Split(wrapText(reason, w-5), "\n") {
 			sb.WriteString("     " + styleHint.Render(ln) + "\n")
 		}
 	}
 	return sb.String()
-}
-
-func balanceLine(b int) string {
-	var comment string
-	switch {
-	case b >= 80:
-		comment = "well balanced"
-	case b >= 60:
-		comment = "slightly unbalanced"
-	default:
-		comment = "one note dominates"
-	}
-	style := styleGood
-	switch {
-	case b >= 80:
-		style = styleGood
-	case b >= 60:
-		style = styleWarn
-	default:
-		style = styleBad
-	}
-	return fmt.Sprintf("%d/100 – %s", b, style.Render(comment))
 }
 
 func plural(n int) string {

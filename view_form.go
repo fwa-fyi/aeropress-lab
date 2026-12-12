@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -103,11 +104,11 @@ func newFormView(a *app, r *Recipe) *formView {
 		return formField{label: label, kind: fieldSelect, options: options, sel: sel, hint: hint}
 	}
 
-	num := func(v float64, format string) string {
+	num := func(v float64) string {
 		if v == 0 {
 			return ""
 		}
-		return fmt.Sprintf(format, v)
+		return strconv.FormatFloat(v, 'f', -1, 64)
 	}
 
 	roastSel := selectF("Roast level", strconv.Itoa(0), roastOptions(),
@@ -127,9 +128,9 @@ func newFormView(a *app, r *Recipe) *formView {
 	f.fields = []formField{
 		text("Name", value(r, func(r Recipe) string { return r.Name }), "Morning inverted"),
 		roastSel,
-		number("Coffee (g)", num(deref(r, func(r Recipe) float64 { return r.DoseG }), "%.1f"), "15"),
-		number("Water (g)", num(deref(r, func(r Recipe) float64 { return r.WaterG }), "%.0f"), "220"),
-		number("Temp (°C)", num(deref(r, func(r Recipe) float64 { return r.TempC }), "%.0f"), "90"),
+		number("Coffee (g)", num(deref(r, func(r Recipe) float64 { return r.DoseG })), "15"),
+		number("Water (g)", num(deref(r, func(r Recipe) float64 { return r.WaterG })), "220"),
+		number("Temp (°C)", num(deref(r, func(r Recipe) float64 { return r.TempC })), "90"),
 		number("Brew time (s)", derefInt(r, func(r Recipe) int { return r.BrewSec }), "90"),
 		text("Grind", value(r, func(r Recipe) string { return r.Grind }), "medium-fine, C40 #14"),
 		methodSel,
@@ -268,12 +269,12 @@ func (f *formView) save() tea.Cmd {
 		return fail("Water amount must be a positive number (grams)")
 	}
 	temp, err := parseNumber(f.fields[fTemp].input.Value())
-	if err != nil || temp < 60 || temp > 100 {
-		return fail("Temperature must be a number between 60 and 100 °C")
+	if err != nil || temp < minTempC || temp > maxTempC {
+		return fail(fmt.Sprintf("Temperature must be a number between %d and %d °C", minTempC, maxTempC))
 	}
 	brewSec, err := strconv.Atoi(strings.TrimSpace(f.fields[fTime].input.Value()))
-	if err != nil || brewSec < 10 || brewSec > 600 {
-		return fail("Brew time must be 10–600 seconds")
+	if err != nil || brewSec < minBrewSec || brewSec > maxBrewSec {
+		return fail(fmt.Sprintf("Brew time must be %d–%d seconds", minBrewSec, maxBrewSec))
 	}
 
 	now := time.Now()
@@ -300,8 +301,7 @@ func (f *formView) save() tea.Cmd {
 	} else {
 		r.ID = newID()
 	}
-	f.app.store.Upsert(r)
-	if err := f.app.store.Save(); err != nil {
+	if err := f.app.store.saveRecipe(r); err != nil {
 		return fail(err.Error())
 	}
 
@@ -318,7 +318,11 @@ func parseNumber(s string) (float64, error) {
 	if s == "" {
 		return 0, fmt.Errorf("empty")
 	}
-	return strconv.ParseFloat(s, 64)
+	v, err := strconv.ParseFloat(s, 64)
+	if err == nil && (math.IsNaN(v) || math.IsInf(v, 0)) {
+		return 0, fmt.Errorf("not a finite number")
+	}
+	return v, err
 }
 
 func (f *formView) View() string {
